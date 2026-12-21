@@ -19,6 +19,9 @@ except ImportError:
     reversion = None
 
 
+NULL_CHOICE = "__null__"
+
+
 PRIORITY = {
     "instance": 1,
     "attribute": 2,
@@ -656,7 +659,9 @@ def load_row_identifiers(run):
                 "count": count,
             }
             if ident.resolved:
-                info["match"] = ident.value or ident.name
+                info["match"] = (
+                    "None" if ident.value == "" else ident.value or ident.name
+                )
             else:
                 assert ident.type == "unresolved"
                 unknown_ids += 1
@@ -680,6 +685,12 @@ def load_row_identifiers(run):
                             "label": "New %s" % idinfo["type_label"],
                         },
                     )
+                elif field.allow_null and not any(
+                    choice["id"] == NULL_CHOICE for choice in info["choices"]
+                ):
+                    info["choices"].insert(
+                        0, {"id": NULL_CHOICE, "label": "None"}
+                    )
 
             idinfo["ids"].append(info)
         idinfo["ids"].sort(key=lambda info: info["value"])
@@ -691,10 +702,24 @@ def load_row_identifiers(run):
     }
 
 
-@wizard_task(label="Update Identifiers", url_path="updateids")
-def update_row_identifiers(run, post={}):
-    run.add_event("update_row_identifiers")
+def get_null_mapping(run, field_name):
+    for choice in get_choices(run):
+        if choice["id"] == field_name and choice["is_lookup"]:
+            field = choice["field"]
+            break
+    else:
+        return None
 
+    # Preserve natural keys and real related keys named "__null__".
+    if not isinstance(field, serializers.RelatedField):
+        return NULL_CHOICE
+    if NULL_CHOICE in field.choices:
+        return NULL_CHOICE
+    # A database NULL already denotes a column identifier.
+    return "" if field.allow_null else None
+
+
+def unpack_identifier_mappings(post):
     for value in list(post.values()):
         if not isinstance(value, list):
             continue
@@ -707,10 +732,17 @@ def update_row_identifiers(run, post={}):
             if ident_id and mapping:
                 post[f"ident_{ident_id}_id"] = mapping
 
+
+@wizard_task(label="Update Identifiers", url_path="updateids")
+def update_row_identifiers(run, post={}):
+    run.add_event("update_row_identifiers")
+
+    unpack_identifier_mappings(post)
     unknown = run.range_set.filter(
         type="data",
         identifier__resolved=False,
     )
+    null_mappings = {}
     for rng in unknown:
         ident = rng.identifier
         ident_id = post.get("ident_%s_id" % ident.pk, None)
@@ -719,6 +751,12 @@ def update_row_identifiers(run, post={}):
 
         if ident_id == "new":
             ident.value = ident.name
+        elif ident_id == NULL_CHOICE:
+            if ident.field not in null_mappings:
+                null_mappings[ident.field] = get_null_mapping(run, ident.field)
+            ident.value = null_mappings[ident.field]
+            if ident.value is None:
+                continue
         else:
             ident.value = ident_id
 
@@ -863,8 +901,8 @@ def build_row(run, row, instance_globals, matched):
                 field=field_name,
                 name__iexact=str(record[field_name]),
             ).first()
-            if ident and ident.value:
-                record[field_name] = ident.value
+            if ident and ident.value is not None:
+                record[field_name] = ident.value or None
 
     record.pop("_attr_index", None)
 

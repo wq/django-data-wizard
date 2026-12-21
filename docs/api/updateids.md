@@ -16,6 +16,8 @@ parameter            | description
 ---------------------|----------------------------------------
 `ident_[identid]_id` | The identifier to map to the specified foreign key value.  The `identid` and the complete list of possible mappings will be provided by the `ids` task.
 
+When the `ids` task offers a **None** choice, submit its `__null__` identifier to import a null foreign key.  Leaving the mapping blank keeps the identifier unresolved.  If a related object already has the key `__null__`, that key continues to select the object and the extra choice is omitted.
+
 > Source: [`data_wizard.tasks.update_row_identifiers`](https://github.com/wq/django-data-wizard/blob/main/data_wizard/tasks.py#L686)
 
 

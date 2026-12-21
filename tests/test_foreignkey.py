@@ -1,3 +1,4 @@
+from django.contrib.auth.models import User
 from .base import BaseImportTestCase
 from .data_app.models import Type, FKModel
 
@@ -96,6 +97,17 @@ class ForeignKeyTestCase(BaseFKTestCase):
     def test_auto_idmap_default(self):
         self.idmap_existing()
 
+    def test_required_key_has_no_null_choice(self):
+        run = self.upload_file("fkid.csv")
+        self.check_columns(run, 2, 0)
+        result = self.get_url(run, "ids").data["result"]
+        ids = result["types"][0]["ids"]
+        unknown = next(i for i in ids if i.get("unknown"))
+        self.assertNotIn("__null__", [c["id"] for c in unknown["choices"]])
+        post = {"ident_%s_id" % unknown["ident_id"]: "__null__"}
+        response = self.post_url(run, "updateids", post)
+        self.assertEqual(response.data["result"]["unknown_count"], 1)
+
     def test_auto_idmap_existing(self):
         self.serializer_name = "tests.data_app.wizard.FKMapExistingSerializer"
         self.idmap_existing()
@@ -152,6 +164,65 @@ class ForeignKeyTestCase(BaseFKTestCase):
                 "Cell value '2 -> type=2' at Row 3, Column 0",
                 "Cell value '100 -> type=100' at Row 4, Column 0",
             ],
+        )
+
+
+class NullableForeignKeyTestCase(BaseImportTestCase):
+    serializer_name = "tests.source_app.wizard.URLSlugSerializer"
+
+    def test_map_nullable_primary_key(self):
+        self.serializer_name = "tests.source_app.wizard.URLSourceSerializer"
+        run = self.upload_file("fknull.csv")
+        self.check_columns(run, 2, 0)
+        self.update_row_identifiers(
+            run,
+            {
+                "auth.user": {
+                    "": "__null__",
+                    "missing": "__null__",
+                    "testuser": self.user.pk,
+                }
+            },
+        )
+        self.start_import(run, [])
+        self.assertEqual(self.url_model.objects.filter(user=None).count(), 2)
+        self.assertEqual(
+            self.url_model.objects.get(url__endswith="/known").user, self.user
+        )
+
+    def test_map_blank_to_null(self):
+        run = self.upload_file("fknull.csv")
+        self.check_columns(run, 2, 0)
+        result = self.get_url(run, "ids").data["result"]
+        blank, missing, known = result["types"][0]["ids"]
+        self.assertEqual(blank["value"], "")
+        self.assertIn("__null__", [c["id"] for c in blank["choices"]])
+        self.assertEqual(known["match"], "testuser")
+
+        self.update_row_identifiers(
+            run,
+            {"auth.user": {"": "__null__", "missing": "__null__"}},
+            use_json=True,
+        )
+        self.start_import(run, [])
+        self.assertEqual(self.url_model.objects.filter(user=None).count(), 2)
+        self.assertEqual(
+            self.url_model.objects.get(url__endswith="/known").user, self.user
+        )
+
+    def test_literal_null_slug(self):
+        user = User.objects.create(username="__null__")
+        run = self.upload_file("fknull.csv")
+        self.check_columns(run, 2, 0)
+        result = self.get_url(run, "ids").data["result"]
+        choices = result["types"][0]["ids"][0]["choices"]
+        self.assertEqual([c["id"] for c in choices].count("__null__"), 1)
+        self.update_row_identifiers(
+            run, {"auth.user": {"": "__null__", "missing": "testuser"}}
+        )
+        self.start_import(run, [])
+        self.assertEqual(
+            self.url_model.objects.get(url__endswith="/blank").user, user
         )
 
 

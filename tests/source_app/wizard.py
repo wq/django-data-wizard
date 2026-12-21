@@ -1,9 +1,27 @@
 import data_wizard
+from data_wizard.sources.models import URLSource
+from django.contrib.auth.models import User
 from .models import CustomSource, CustomWorkflow
 from rest_framework import serializers
 
 
 data_wizard.set_loader(CustomSource, "tests.source_app.loaders.CustomLoader")
+
+
+class URLSourceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = URLSource
+        fields = ["user", "url"]
+
+
+class URLSlugSerializer(URLSourceSerializer):
+    user = serializers.SlugRelatedField(
+        queryset=User.objects.all(), slug_field="username", allow_null=True
+    )
+
+
+data_wizard.register(URLSource, URLSourceSerializer)
+data_wizard.register("URL by username", URLSlugSerializer)
 
 
 class CustomWorkflowSerializer(serializers.ModelSerializer):
