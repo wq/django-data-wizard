@@ -25,6 +25,8 @@ The Data Wizard supports straightforward one-to-one mappings from spreadsheet co
 
 Django Data Wizard provides a [web interface][workflow], [JSON API][api], and [CLI][cli] for specifying a [data source][sources] to import (e.g. a previously-uploaded file), selecting a [serializer][serializers], mapping the data [columns] and [identifiers][ids], and (asynchronously) importing the [data] into any target model in the database.
 
+For foreign keys that allow null values, choose **None** when mapping an unknown identifier to import the row without linking a related object.  This also works for blank cells.
+
 Data Wizard is designed to allow users to iteratively refine their data import flow.  For example, decisions made during an initial data import are preserved for future imports of files with the same structure.  The included [data model][models] makes this workflow possible. 
 
  1. **Getting Started**
